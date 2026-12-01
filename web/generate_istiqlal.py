@@ -306,8 +306,8 @@ def build_istiqlal():
         center_base=(0.0, y_dome_base, 0.0),
         radius=dome_radius,
         height=dome_height,
-        segments=24,
-        rings=12,
+        segments=48,
+        rings=24,
     ))
     y_dome_top = y_dome_base + dome_height  # Y = 4.40
 
