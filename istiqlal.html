@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masjid Istiqlal — 3D Viewer</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+    #canvas { display: block; width: 100vw; height: 100vh; }
+
+    #ui {
+      position: fixed; top: 16px; left: 16px;
+      background: rgba(13,17,23,0.88);
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-size: 13px;
+      pointer-events: none;
+      max-width: 260px;
+      line-height: 1.6;
+    }
+    #ui h2 { font-size: 14px; font-weight: 600; margin-bottom: 6px; color: #f0f6fc; }
+    #ui .sub { font-size: 11px; color: #8b949e; margin-bottom: 10px; }
+    #ui .stat { display: flex; justify-content: space-between; gap: 12px; }
+    #ui .stat span:first-child { color: #8b949e; }
+    #ui .stat span:last-child  { font-variant-numeric: tabular-nums; color: #c9d1d9; }
+    #ui hr { border: none; border-top: 1px solid #21262d; margin: 8px 0; }
+
+    #controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 10px; pointer-events: all;
+    }
+    button {
+      background: rgba(22,27,34,0.92); color: #c9d1d9;
+      border: 1px solid #30363d; border-radius: 6px;
+      padding: 7px 16px; font-size: 12px; font-family: inherit;
+      cursor: pointer; transition: background .15s, border-color .15s;
+    }
+    button:hover { background: rgba(48,54,61,0.95); border-color: #58a6ff; color: #f0f6fc; }
+    button.active { border-color: #58a6ff; color: #58a6ff; }
+
+    #hint {
+      position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; color: #484f58; white-space: nowrap; pointer-events: none;
+    }
+
+    #err {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      background: #161b22; border: 1px solid #f85149; border-radius: 8px;
+      padding: 20px 28px; max-width: 420px; text-align: center;
+      color: #f85149; font-size: 13px; display: none;
+    }
+  </style>
+  <script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+  </script>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="ui">
+    <h2>Masjid Istiqlal</h2>
+    <div class="sub">Model prosedural · Grafika Komputer Modul 3</div>
+    <div class="stat"><span>Vertices</span><span id="stat-v">—</span></div>
+    <div class="stat"><span>Triangles</span><span id="stat-f">—</span></div>
+    <hr />
+    <div class="stat"><span>Pipeline</span><span>Three.js GPU</span></div>
+    <div class="stat"><span>Shading</span><span>Lambert flat</span></div>
+    <div class="stat"><span>Mahasiswa</span><span>Abdullah K.A.</span></div>
+  </div>
+
+  <div id="hint">Drag orbit · Scroll zoom · Right-drag pan</div>
+
+  <div id="controls">
+    <button id="btn-wire">Wireframe</button>
+    <button id="btn-reset">Reset Kamera</button>
+    <button id="btn-export">Export PPM</button>
+  </div>
+
+  <div id="err"></div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+
+// --- renderer setup ---
+const canvas = document.getElementById("canvas");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = false;
+
+// --- scene ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1117);
+scene.fog = new THREE.Fog(0x0d1117, 18, 32);
+
+// --- camera: matches istiqlal_scene.py render params (scaled model 0.22×) ---
+const W = window.innerWidth, H = window.innerHeight;
+const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 50);
+// istiqlal_scene.py: eye=(3.2, 2.5, 4.8), center=(0,0.5,0), model scale=0.22
+// Three.js shows the same view without Python scale since we scale the mesh
+camera.position.set(3.2, 2.5, 4.8);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.5, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.update();
+
+// --- lights: matches istiqlal_scene.py ambient=0.20, light_dir=(0.55,0.80,0.30) ---
+scene.add(new THREE.AmbientLight(0xffffff, 0.20));
+const sun = new THREE.DirectionalLight(0xffffff, 0.80);
+sun.position.set(0.55, 0.80, 0.30);
+scene.add(sun);
+// subtle fill from opposite side
+const fill = new THREE.DirectionalLight(0xddeeff, 0.08);
+fill.position.set(-1, -0.5, -1);
+scene.add(fill);
+
+// --- ground plane ---
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(30, 30),
+  new THREE.MeshLambertMaterial({ color: 0x1a1f26 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.001;
+scene.add(ground);
+
+// --- OBJ path: try both with and without repo prefix ---
+const OBJ_PATHS = [
+  "/modul3grafika_komputer/data/istiqlal.obj",
+  "./data/istiqlal.obj",
+];
+const TEX_PATH = "./data/istiqlal_texture.ppm";
+
+async function loadPPMTexture(url) {
+  const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  let p = 0;
+  const tok = () => {
+    while (/\s/.test(String.fromCharCode(buf[p]))) p++;
+    let s = "";
+    while (!/\s/.test(String.fromCharCode(buf[p]))) s += String.fromCharCode(buf[p++]);
+    return s;
+  };
+  if (tok() !== "P6") throw new Error("bukan P6 PPM");
+  const w = +tok(), h = +tok();
+  tok(); p++;
+  const rgba = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    rgba[i * 4] = buf[p + i * 3];
+    rgba[i * 4 + 1] = buf[p + i * 3 + 1];
+    rgba[i * 4 + 2] = buf[p + i * 3 + 2];
+    rgba[i * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(rgba, w, h, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function showErr(msg) {
+  const el = document.getElementById("err");
+  el.innerHTML = `<strong>Gagal memuat model</strong><br>${msg}<br><br>
+    <small>Pastikan sudah jalankan:<br>
+    <code>python istiqlal_scene.py --regenerate</code><br>
+    lalu serve dari root repo:<br>
+    <code>npx serve .</code></small>`;
+  el.style.display = "block";
+}
+
+// Try paths in order, use first that succeeds
+async function tryLoadOBJ(paths) {
+  const loader = new OBJLoader();
+  for (const p of paths) {
+    try {
+      const obj = await loader.loadAsync(p);
+      return obj;
+    } catch (_) { /* try next */ }
+  }
+  throw new Error("semua path gagal: " + paths.join(", "));
+}
+
+// Istiqlal off-white material
+const MAT = new THREE.MeshLambertMaterial({
+  color: 0xddd8d0,
+  side: THREE.DoubleSide,
+  flatShading: true,
+});
+
+let meshGroup = null;
+
+Promise.all([tryLoadOBJ(OBJ_PATHS), loadPPMTexture(TEX_PATH)]).then(([obj, tex]) => {
+  // scale 0.22 matches istiqlal_scene.py model_mat = rot_y(25) @ scale(0.22)
+  obj.scale.set(0.22, 0.22, 0.22);
+  obj.rotation.y = THREE.MathUtils.degToRad(25);
+  const MAT_TEX = MAT.clone();
+  MAT_TEX.map = tex;
+  MAT_TEX.color.set(0xffffff);
+
+  let totalVerts = 0, totalFaces = 0;
+  obj.traverse((c) => {
+    if (c.isMesh) {
+      c.material = MAT_TEX;
+      c.castShadow = false;
+      totalVerts += c.geometry.attributes.position.count;
+      if (c.geometry.index) totalFaces += c.geometry.index.count / 3;
+      else totalFaces += c.geometry.attributes.position.count / 3;
+    }
+  });
+
+  document.getElementById("stat-v").textContent = totalVerts.toLocaleString("id");
+  document.getElementById("stat-f").textContent = Math.round(totalFaces).toLocaleString("id");
+
+  meshGroup = obj;
+  scene.add(obj);
+}).catch((e) => showErr(e.message));
+
+// --- animate ---
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// --- resize ---
+window.addEventListener("resize", () => {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// --- wireframe toggle ---
+let wireframe = false;
+document.getElementById("btn-wire").addEventListener("click", (e) => {
+  wireframe = !wireframe;
+  e.currentTarget.classList.toggle("active", wireframe);
+  meshGroup?.traverse((c) => { if (c.isMesh) c.material.wireframe = wireframe; });
+});
+
+// --- reset camera ---
+function resetCamera() {
+  camera.position.set(3.2, 2.5, 4.8);
+  controls.target.set(0, 0.5, 0);
+  controls.update();
+}
+document.getElementById("btn-reset").addEventListener("click", resetCamera);
+
+// --- export PPM (512×512, matches istiqlal_scene.py output size) ---
+document.getElementById("btn-export").addEventListener("click", () => {
+  const EW = 512, EH = 512;
+  // Off-screen render at exact Python size
+  const rt = new THREE.WebGLRenderTarget(EW, EH);
+  const cam2 = camera.clone();
+  cam2.aspect = EW / EH;
+  cam2.updateProjectionMatrix();
+  renderer.setRenderTarget(rt);
+  renderer.render(scene, cam2);
+  renderer.setRenderTarget(null);
+
+  const gl = renderer.getContext();
+  const px = new Uint8Array(EW * EH * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, EW, EH, px);
+  rt.dispose();
+
+  const body = new Uint8Array(EW * EH * 3);
+  for (let y = 0; y < EH; y++)
+    for (let x = 0; x < EW; x++) {
+      const s = ((EH - 1 - y) * EW + x) * 4;
+      const d = (y * EW + x) * 3;
+      body[d] = px[s]; body[d+1] = px[s+1]; body[d+2] = px[s+2];
+    }
+  const header = new TextEncoder().encode(`P6\n${EW} ${EH}\n255\n`);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([header, body]));
+  a.download = "istiqlal_three.ppm";
+  a.click();
+});
+</script>
+</body>
+</html>
