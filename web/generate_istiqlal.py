@@ -412,22 +412,28 @@ def build_istiqlal():
     return merge_parts(parts)
 
 
+BODY_TOP_Y = 2.1
+
+
 def box_uv(vertices, faces):
-    """UV per sisi untuk atlas dua sel (kiri = fasad, kanan = udara).
-    Segitiga dengan normal dominan X/Z (dinding) -> sel kiri, proyeksi z-y / x-y.
-    Segitiga dengan normal dominan Y (atap/kubah) -> sel kanan, proyeksi x-z.
+    """UV untuk atlas tiga sel (lihat make_istiqlal_texture.py).
+    Dinding badan utama (y <= BODY_TOP_Y, normal X/Z) -> sel fasad, proyeksi z-y / x-y.
+    Atap dan platform (normal Y) -> sel udara, proyeksi x-z.
+    Sisa (menara, kubah, kolom di atas badan) -> sel solid putih-abu.
     Tiap segitiga diberi vertex sendiri agar UV tidak saling tarik.
     Mengembalikan (positions, faces, uvs) dengan indeks 0-based."""
     tri = vertices[faces]
     n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     axis = np.argmax(np.abs(n), axis=1)
-    all_uv = np.zeros((len(faces), 3, 2))
-    wall = axis != 1
+    cy = tri[:, :, 1].mean(axis=1)
+    body = (cy <= BODY_TOP_Y) & (axis != 1)
     roof = axis == 1
+    solid = ~(body | roof)
+    all_uv = np.zeros((len(faces), 3, 2))
     for sel, (ua, va), (u0, u1) in [
-        (wall & (axis == 0), (2, 1), (0.0, 0.5)),
-        (wall & (axis == 2), (0, 1), (0.0, 0.5)),
-        (roof, (0, 2), (0.5, 1.0)),
+        (body & (axis == 0), (2, 1), (0.0, 1 / 3)),
+        (body & (axis == 2), (0, 1), (0.0, 1 / 3)),
+        (roof, (0, 2), (1 / 3, 2 / 3)),
     ]:
         if not sel.any():
             continue
@@ -437,6 +443,7 @@ def box_uv(vertices, faces):
         norm = (uv - lo) / (hi - lo + 1e-12)
         norm[:, :, 0] = u0 + norm[:, :, 0] * (u1 - u0)
         all_uv[sel] = norm
+    all_uv[solid] = np.array([5 / 6, 0.5])
     new_pos = tri.reshape(-1, 3)
     new_uv = all_uv.reshape(-1, 2)
     new_faces = np.arange(len(new_pos)).reshape(-1, 3)
