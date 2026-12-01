@@ -41,8 +41,9 @@ def cell(path, box=None):
 
 
 def build():
-    facade = cell(SRC_FACADE, box=(40, 20, 600, 320))
-    atlas = np.concatenate([facade, cell(SRC_AERIAL)], axis=1)
+    facade = cell(SRC_FACADE, box=(30, 165, 610, 290))
+    roof = cell(SRC_AERIAL, box=(240, 280, 680, 500))
+    atlas = np.concatenate([facade, roof], axis=1)
     write_ppm(OUT, atlas)
     print(f"[texture] atlas {atlas.shape[1]}x{atlas.shape[0]} -> {OUT}")
 
