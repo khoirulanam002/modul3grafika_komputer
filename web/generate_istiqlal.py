@@ -413,23 +413,30 @@ def build_istiqlal():
 
 
 def box_uv(vertices, faces):
-    """UV per sisi: tiap segitiga diproyeksikan dari sumbu normal dominannya
-    (X -> bidang z-y, Y -> bidang x-z, Z -> bidang x-y), lalu dinormalisasi
-    ke [0,1] per bidang. Tiap segitiga diberi vertex sendiri agar UV tidak
-    saling tarik. Mengembalikan (positions, faces, uvs) dengan indeks 0-based."""
+    """UV per sisi untuk atlas dua sel (kiri = fasad, kanan = udara).
+    Segitiga dengan normal dominan X/Z (dinding) -> sel kiri, proyeksi z-y / x-y.
+    Segitiga dengan normal dominan Y (atap/kubah) -> sel kanan, proyeksi x-z.
+    Tiap segitiga diberi vertex sendiri agar UV tidak saling tarik.
+    Mengembalikan (positions, faces, uvs) dengan indeks 0-based."""
     tri = vertices[faces]
     n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     axis = np.argmax(np.abs(n), axis=1)
-    planes = {0: (2, 1), 1: (0, 2), 2: (0, 1)}
     all_uv = np.zeros((len(faces), 3, 2))
-    for ax, (ua, va) in planes.items():
-        sel = axis == ax
+    wall = axis != 1
+    roof = axis == 1
+    for sel, (ua, va), (u0, u1) in [
+        (wall & (axis == 0), (2, 1), (0.0, 0.5)),
+        (wall & (axis == 2), (0, 1), (0.0, 0.5)),
+        (roof, (0, 2), (0.5, 1.0)),
+    ]:
         if not sel.any():
             continue
         uv = tri[sel][:, :, [ua, va]]
         lo = vertices[:, [ua, va]].min(axis=0)
         hi = vertices[:, [ua, va]].max(axis=0)
-        all_uv[sel] = (uv - lo) / (hi - lo + 1e-12)
+        norm = (uv - lo) / (hi - lo + 1e-12)
+        norm[:, :, 0] = u0 + norm[:, :, 0] * (u1 - u0)
+        all_uv[sel] = norm
     new_pos = tri.reshape(-1, 3)
     new_uv = all_uv.reshape(-1, 2)
     new_faces = np.arange(len(new_pos)).reshape(-1, 3)
