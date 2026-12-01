@@ -27,7 +27,7 @@ from ppm_io import read_ppm, write_ppm
 import raster3d
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"))
-from generate_istiqlal import build_istiqlal, planar_uv, save_obj  # noqa: E402
+from generate_istiqlal import build_istiqlal, box_uv, save_obj  # noqa: E402
 
 OBJ_PATH = os.path.join("data", "istiqlal.obj")
 TEX_PATH = os.path.join("data", "istiqlal_texture.ppm")
@@ -37,9 +37,10 @@ def make_or_load_model(obj_path=OBJ_PATH, force=False):
     """Generate model OBJ dengan UV jika belum ada (atau force=True), lalu load."""
     if force or not os.path.exists(obj_path):
         vertices, faces = build_istiqlal()
-        save_obj(obj_path, vertices, faces, planar_uv(vertices))
+        pos, tris, uvs = box_uv(vertices, faces)
+        save_obj(obj_path, pos, tris, uvs)
         print(f"[istiqlal] model dibuat: {obj_path}  "
-              f"({len(vertices)} verts, {len(faces)} tris)")
+              f"({len(pos)} verts, {len(tris)} tris)")
     return load_obj(obj_path)
 
 

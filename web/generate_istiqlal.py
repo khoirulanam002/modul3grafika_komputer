@@ -412,18 +412,34 @@ def build_istiqlal():
     return merge_parts(parts)
 
 
-def planar_uv(vertices):
-    """UV proyeksi planar depan (x-y), dinormalisasi ke [0,1] per bounding box.
-    Satu UV per vertex; v dibalik di objio.load_obj (origin gambar di kiri atas)."""
-    xy = vertices[:, [0, 1]]
-    mn = xy.min(axis=0)
-    mx = xy.max(axis=0)
-    return (xy - mn) / (mx - mn + 1e-12)
+def box_uv(vertices, faces):
+    """UV per sisi: tiap segitiga diproyeksikan dari sumbu normal dominannya
+    (X -> bidang z-y, Y -> bidang x-z, Z -> bidang x-y), lalu dinormalisasi
+    ke [0,1] per bidang. Tiap segitiga diberi vertex sendiri agar UV tidak
+    saling tarik. Mengembalikan (positions, faces, uvs) dengan indeks 0-based."""
+    tri = vertices[faces]
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    axis = np.argmax(np.abs(n), axis=1)
+    planes = {0: (2, 1), 1: (0, 2), 2: (0, 1)}
+    all_uv = np.zeros((len(faces), 3, 2))
+    for ax, (ua, va) in planes.items():
+        sel = axis == ax
+        if not sel.any():
+            continue
+        uv = tri[sel][:, :, [ua, va]]
+        lo = vertices[:, [ua, va]].min(axis=0)
+        hi = vertices[:, [ua, va]].max(axis=0)
+        all_uv[sel] = (uv - lo) / (hi - lo + 1e-12)
+    new_pos = tri.reshape(-1, 3)
+    new_uv = all_uv.reshape(-1, 2)
+    new_faces = np.arange(len(new_pos)).reshape(-1, 3)
+    return new_pos, new_faces, new_uv
 
 
 def save_obj(filepath, vertices, faces, uvs=None):
-    """Menyimpan mesh ke file Wavefront OBJ (baris v, vt, dan f, 1-based).
-    Jika uvs diberikan, setiap face memakai indeks vt yang sama dengan vertex."""
+    """Menyimpan mesh ke file Wavefront OBJ (v, vt, f; 1-based).
+    Jika uvs (per vertex, sejajar dengan vertices) diberikan, setiap face memakai
+    indeks vt yang sama dengan indeks vertex."""
     out_dir = os.path.dirname(filepath)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
@@ -446,8 +462,8 @@ def save_obj(filepath, vertices, faces, uvs=None):
 if __name__ == "__main__":
     output_path = os.path.join("data", "istiqlal.obj")
     vertices, faces = build_istiqlal()
-    uvs = planar_uv(vertices)
-    save_obj(output_path, vertices, faces, uvs)
+    pos, tris, uvs = box_uv(vertices, faces)
+    save_obj(output_path, pos, tris, uvs)
 
     print(f"Jumlah vertex : {len(vertices)}")
     print(f"Jumlah face   : {len(faces)}")
